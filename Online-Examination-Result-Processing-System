@@ -1,0 +1,154 @@
+
+CREATE TABLE students (
+    student_id NUMBER PRIMARY KEY,
+    student_name VARCHAR2(50),
+    class VARCHAR2(10)
+);
+
+
+CREATE TABLE subjects (
+    subject_id NUMBER PRIMARY KEY,
+    subject_name VARCHAR2(50)
+);
+
+
+CREATE TABLE marks (
+    student_id NUMBER,
+    subject_id NUMBER,
+    marks_obtained NUMBER,
+    CONSTRAINT fk_student FOREIGN KEY(student_id) REFERENCES students(student_id),
+    CONSTRAINT fk_subject FOREIGN KEY(subject_id) REFERENCES subjects(subject_id)
+);
+
+
+CREATE TABLE results (
+    student_id NUMBER PRIMARY KEY,
+    total_marks NUMBER,
+    grade VARCHAR2(2),
+    status VARCHAR2(10), 
+    rank_no NUMBER
+);
+
+
+CREATE OR REPLACE FUNCTION calculate_grade(total_marks NUMBER) RETURN VARCHAR2 IS
+    v_grade VARCHAR2(2);
+BEGIN
+    IF total_marks >= 90 THEN
+        v_grade := 'A+';
+    ELSIF total_marks >= 80 THEN
+        v_grade := 'A';
+    ELSIF total_marks >= 70 THEN
+        v_grade := 'B';
+    ELSIF total_marks >= 60 THEN
+        v_grade := 'C';
+    ELSIF total_marks >= 50 THEN
+        v_grade := 'D';
+    ELSE
+        v_grade := 'F';
+    END IF;
+    RETURN v_grade;
+END;
+/
+
+
+
+
+CREATE OR REPLACE PROCEDURE process_results IS
+    CURSOR student_cur IS
+        SELECT student_id FROM students;
+    
+    v_total NUMBER;
+    v_grade VARCHAR2(2);
+    v_status VARCHAR2(10);
+BEGIN
+    FOR stud IN student_cur LOOP
+        
+        SELECT SUM(marks_obtained) INTO v_total
+        FROM marks
+        WHERE student_id = stud.student_id;
+        
+        
+        v_grade := calculate_grade(v_total);
+        
+        
+        DECLARE
+            v_fail_count NUMBER;
+        BEGIN
+            SELECT COUNT(*) INTO v_fail_count
+            FROM marks
+            WHERE student_id = stud.student_id
+            AND marks_obtained < 35;
+            
+            IF v_fail_count > 0 THEN
+                v_status := 'Fail';
+            ELSE
+                v_status := 'Pass';
+            END IF;
+        END;
+        
+        
+        BEGIN
+            INSERT INTO results(student_id, total_marks, grade, status)
+            VALUES (stud.student_id, v_total, v_grade, v_status);
+        EXCEPTION
+            WHEN DUP_VAL_ON_INDEX THEN
+                UPDATE results
+                SET total_marks = v_total,
+                    grade = v_grade,
+                    status = v_status
+                WHERE student_id = stud.student_id;
+        END;
+    END LOOP;
+END;
+/
+
+
+
+
+CREATE OR REPLACE PROCEDURE generate_ranks IS
+    CURSOR rank_cur IS
+        SELECT student_id, total_marks FROM results ORDER BY total_marks DESC;
+    
+    v_rank NUMBER := 0;
+    v_prev_marks NUMBER := -1;
+BEGIN
+    FOR rec IN rank_cur LOOP
+        IF rec.total_marks != v_prev_marks THEN
+            v_rank := v_rank + 1;
+        END IF;
+        
+        UPDATE results
+        SET rank_no = v_rank
+        WHERE student_id = rec.student_id;
+        
+        v_prev_marks := rec.total_marks;
+    END LOOP;
+END;
+/
+
+
+
+
+
+INSERT INTO students VALUES (1, 'Vishal Singh', '12A');
+INSERT INTO students VALUES (2, 'Rohan Sharma', '12A');
+
+
+INSERT INTO subjects VALUES (1, 'Math');
+INSERT INTO subjects VALUES (2, 'Science');
+
+
+INSERT INTO marks VALUES (1,1,95);
+INSERT INTO marks VALUES (1,2,88);
+INSERT INTO marks VALUES (2,1,65);
+INSERT INTO marks VALUES (2,2,70);
+
+
+BEGIN
+    process_results;
+    generate_ranks;
+END;
+/
+
+
+SELECT * FROM results;
